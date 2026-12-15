@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "pipeline"))
 from banco import RAIZ, TOTAL_CASOS, TOTAL_MUNICIPIOS, TOTAL_MULHERES, ANOS, TIPOS, consulta  # noqa: E402
+from tendencia import tendencia  # noqa: E402
 
 BRUTOS = RAIZ / "dados" / "brutos"
 MAPA_TIPO = {"total_sem_autoprovocada": "total", "fisica": "fisica", "psicologica_moral": "psicologica", "sexual": "sexual"}
@@ -79,6 +80,23 @@ check(not dif, f"dados.json × banco (casos por município, ano e tipo): {len(di
 banco_fx = consulta("SELECT m.cod_ibge7, f.faixa_id, f.casos FROM websig.faixa_etaria f JOIN websig.municipio m USING (cod_ibge6)")
 dif = [r for r in banco_fx if feats[r["cod_ibge7"]]["faixa"][int(r["faixa_id"]) - 1] != int(r["casos"])]
 check(not dif, f"dados.json × banco (faixa etária): {len(dif)} diferenças")
+
+# Série anual por município: view = arquivo bruto do TABNET, célula a célula; tendência 2019–2024 igual no banco, no bruto e no dados.json
+bruto_cel = {}
+for r in sinan:
+    k = (r["cod_ibge6"], int(r["ano"]), MAPA_TIPO[r["tipo"]])
+    bruto_cel[k] = bruto_cel.get(k, 0) + int(r["casos"])
+view_cel = {(r["cod_ibge7"], int(r["ano"]), r["tipo"]): int(r["casos"]) for r in banco_casos}
+dif = [k for k, v in view_cel.items() if bruto_cel.get((k[0][:6], k[1], k[2]), 0) != v]
+check(len(view_cel) == TOTAL_MUNICIPIOS * len(ANOS) * len(TIPOS) and not dif, f"série anual: view × arquivo bruto em {len(view_cel)} município × ano × tipo ({len(dif)} diferenças)")
+pontas = consulta("SELECT cod_ibge7, tipo, SUM(casos) FILTER (WHERE ano = 2019) AS a, SUM(casos) FILTER (WHERE ano = 2024) AS b "
+                  "FROM websig.vw_indicador_municipio_ano_tipo WHERE ano IS NOT NULL GROUP BY cod_ibge7, tipo")
+dif = [r for r in pontas if len({tendencia(int(r["a"]), int(r["b"])),
+                                 tendencia(*(bruto_cel.get((r["cod_ibge7"][:6], y, r["tipo"]), 0) for y in (2019, 2024))),
+                                 tendencia(*(feats[r["cod_ibge7"]]["casos"][r["tipo"]][i] for i in (0, -1)))}) != 1]
+check(len(pontas) == TOTAL_MUNICIPIOS * len(TIPOS) and not dif, f"tendência: banco, bruto e dados.json iguais em {len(pontas)} município × tipo ({len(dif)} diferenças)")
+check([tendencia(*x) for x in ((9, 10), (10, 10), (0, 20), (15, 18), (20, 16), (100, 119), (100, 81))] == ["poucos", "estável", "aumentou", "aumentou", "diminuiu", "estável", "estável"],
+      "tendência: limites da regra (soma 20, +20%, −20% e nenhum caso em 2019)")
 
 # Região de saúde (DATASUS): 223 municípios em 16 regiões e 3 macrorregiões; a view da região soma o estado
 rg = consulta("SELECT count(*) AS n, count(DISTINCT cod_regiao) AS r, count(DISTINCT cod_macro) AS m FROM websig.regiao_saude")[0]

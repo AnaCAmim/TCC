@@ -3,6 +3,8 @@
 - Cálculo: taxa e observado ÷ esperado de todos os municípios × tipos × períodos = view (tolerância 0,01).
 - Endereços (#mapa, #analise, #como-calcular, #mapa-<cod>), Copiar link, título com filtros, ranking maiores/menores,
   ficha (5 indicadores, links "como calcular", impressão), comparação, tabela do mapa, CSV (223 linhas = view).
+- Série anual: cada coluna do gráfico da ficha e cada célula da tabela = view (223 municípios × 4 tipos × 6 anos); tendência = cálculo
+  em Python sobre o banco (testes/tendencia.py); gráfico da comparação = view.
 - Só teclado; 1366x768, 1920x1080 e 390x844, claro e escuro; console sem erros. Capturas em capturas/.
 Uso: python testes/testar_front.py   (requer: pip install playwright)"""
 import csv
@@ -16,9 +18,11 @@ import shutil
 import sys
 import tempfile
 import threading
+from decimal import ROUND_HALF_UP, Decimal
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "pipeline"))
-from banco import RAIZ, TOTAL_MUNICIPIOS, consulta  # noqa: E402
+from banco import ANOS, RAIZ, TIPOS, TOTAL_MUNICIPIOS, consulta  # noqa: E402
+from tendencia import ICONE, TEXTO as TXT_TEND, tendencia, variacao  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 WEB = RAIZ / "web"
@@ -51,6 +55,8 @@ def num_br(t):
 
 
 def fmt(v, d):
+    """1234.25 -> '1.234,3'. Empate arredonda para cima, como no painel (o format() do Python iria para o par: 31,25 -> 31,2)."""
+    v = Decimal(v).quantize(Decimal(1).scaleb(-d), ROUND_HALF_UP)
     return f"{v:,.{d}f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
@@ -110,6 +116,24 @@ LOCEST = {int(r["categoria"]): (int(r["casos"]), float(r["pct"])) for r in consu
 POS_DICA = """(() => { const e = ALVO, t = document.getElementById('tip'), a = e.getBoundingClientRect(), b = t.getBoundingClientRect();
     return {tag: e.tagName.toLowerCase(), rot: e.getAttribute('aria-label') || '', tip: t.innerText, vis: getComputedStyle(t).display,
             cobre: !(b.bottom <= a.top || b.top >= a.bottom || b.right <= a.left || b.left >= a.right)}; })()"""   # etiqueta do mapa: visível, com o nome, sem cobrir o município (ALVO = o polígono)
+
+
+# Tendência 2019–2024 de todos os municípios e tipos, calculada em Python a partir da view
+PONTAS = {(c, t): (REF[(c, "2019", t)]["casos"], REF[(c, "2024", t)]["casos"]) for (c, per, t) in REF if per == "all"}
+TEND = {k: tendencia(*ab) for k, ab in PONTAS.items()}
+N_TEND = {n: sum(1 for (c, t), x in TEND.items() if t == "total" and x == n) for n in TXT_TEND}
+# Lê o gráfico de colunas como a ficha o desenha: números em cima das colunas, altura das colunas, pontos da linha e aria-label
+LER_COLUNAS = """(modo => { const d = document.createElement('div'), out = [];
+    for (const f of PAINEL.F) for (const t of ['total','fisica','psicologica','sexual']) { d.innerHTML = PAINEL.colunasAno(f.properties.cod, t, modo);
+      out.push([f.properties.cod, t, [...d.querySelectorAll('text.num')].map(e => e.textContent), [...d.querySelectorAll('rect.col')].map(e => +e.getAttribute('height')),
+        d.querySelector('svg').getAttribute('aria-label'), [...d.querySelectorAll('.alvo')].map(e => e.dataset.t), d.querySelectorAll('polyline.pb').length]); }
+    return out; })"""
+
+
+def proporcional(alturas, valores):
+    """A altura de cada coluna segue o valor (a maior razão altura ÷ valor é igual à menor)."""
+    rz = [h / v for h, v in zip(alturas, valores) if v]
+    return all(h == 0 for h, v in zip(alturas, valores) if not v) and (not rz or max(rz) - min(rz) < 1e-6 * max(rz))
 
 
 class Silencioso(http.server.SimpleHTTPRequestHandler):
@@ -375,6 +399,48 @@ with sync_playwright() as pw:
         check(pg.evaluate("location.hash") == "#como-calcular" and "alvo" in (pg.get_attribute("#ind-taxa", "class") or ""), f"{modo}: link 'como calcular' leva à explicação da taxa")
         pg.evaluate(f"location.hash = '#mapa-{PEQUENO}'"); pg.wait_for_timeout(700)
         check("Poucos casos" in pg.inner_text("#painel"), f"{modo}: aviso de poucos casos no menor município")
+        # ---- Série anual ----
+        pers = [str(a) for a in ANOS]
+        cols = pg.evaluate(LER_COLUNAS + "('casos')")
+        ruins = [(c, t) for c, t, num, alt, rot, _, pb in cols if num != [fmt(REF[(c, y, t)]["casos"], 0) for y in pers] or pb
+                 or rot != "Casos por ano: " + ", ".join(f"{y} {fmt(REF[(c, y, t)]['casos'], 0)}" for y in pers) or not proporcional(alt, [REF[(c, y, t)]["casos"] for y in pers])]
+        check(len(cols) == TOTAL_MUNICIPIOS * len(TIPOS) and not ruins,
+              f"{modo}: gráfico da ficha (casos): {len(cols) * len(pers)} colunas = view, com altura proporcional e aria-label ({len(ruins)} gráficos divergentes {ruins[:2]})")
+        cols = pg.evaluate(LER_COLUNAS + "('taxa')")
+        ruins = [(c, t) for c, t, num, alt, rot, dica, pb in cols
+                 if num != [fmt(REF[(c, y, t)]["taxa"], 1) + (" *" if REF[(c, y, t)]["casos"] < 10 else "") for y in pers] or pb != 1
+                 or not all(f"{y} {fmt(REF[(c, y, t)]['taxa'], 1)} (Paraíba {fmt(EST[(y, t)], 1)})" in rot for y in pers)
+                 or not all(f"Paraíba: {fmt(EST[(y, t)], 1)} por 100 mil" in d for y, d in zip(pers, dica)) or not proporcional(alt, [REF[(c, y, t)]["taxa"] for y in pers])]
+        check(len(cols) == TOTAL_MUNICIPIOS * len(TIPOS) and not ruins,
+              f"{modo}: gráfico da ficha (taxa): {len(cols) * len(pers)} colunas e a linha da Paraíba = views ({len(ruins)} gráficos divergentes {ruins[:2]})")
+        tjs = pg.evaluate("PAINEL.F.flatMap(f => ['total','fisica','psicologica','sexual'].map(t => { const x = PAINEL.tendencia(f.properties, t); return [f.properties.cod, t, x.nivel, x.txt, x.a, x.b, x.var]; }))")
+        ruins = [x for x in tjs if x[2] != TEND[(x[0], x[1])] or x[3] != TXT_TEND[x[2]] or (x[4], x[5]) != PONTAS[(x[0], x[1])]
+                 or (x[6] is None) != (variacao(x[4], x[5]) is None) or (x[6] is not None and abs(x[6] - float(variacao(x[4], x[5]))) > 1e-12)]
+        check(len(tjs) == len(TEND) == TOTAL_MUNICIPIOS * len(TIPOS) and not ruins, f"{modo}: tendência do painel = cálculo em Python sobre o banco em {len(tjs)} município × tipo ({len(ruins)} divergentes {ruins[:2]})")
+        # a ficha aberta mostra esse mesmo gráfico, a frase da tendência e a alternância Casos | Taxa por 100 mil
+        ruins = []
+        for c in (SUME, SOUSA, JP, COD["Campina Grande"]):
+            pg.evaluate(f"location.hash = '#mapa-{c}'"); pg.wait_for_timeout(500)
+            a, b = PONTAS[(c, "total")]; niv = TEND[(c, "total")]; caso = "caso" if a == 1 else "casos"
+            frase = (f"{TXT_TEND[niv]}: {fmt(a, 0)} {caso} em 2019 e {fmt(b, 0)} em 2024." if niv == "poucos"
+                     else f"{ICONE[niv]} De {fmt(a, 0)} {caso} em 2019 para {fmt(b, 0)} em 2024: {niv}.")
+            if pg.inner_text("#painel .tend") != frase + " como calcular":
+                ruins.append((c, pg.inner_text("#painel .tend")))
+            for md in ("taxa", "casos"):
+                pg.click(f"#painel [data-ax={md}]"); pg.wait_for_timeout(80)
+                igual = pg.evaluate(f"(() => {{ const d = document.createElement('div'); d.innerHTML = PAINEL.colunasAno('{c}', 'total', '{md}'); return d.querySelector('svg').outerHTML === document.querySelector('#painel .anocorpo svg').outerHTML; }})()")
+                leg = "Linha: Paraíba no mesmo ano" in pg.inner_text("#painel .anocorpo")
+                aper = pg.evaluate("[...document.querySelectorAll('#painel [data-ax]')].map(b => [b.textContent, b.getAttribute('aria-pressed')])")
+                if not igual or leg != (md == "taxa") or aper != [["Casos", str(md == "casos").lower()], ["Taxa por 100 mil", str(md == "taxa").lower()]]:
+                    ruins.append((c, md, igual, leg, aper))
+            if modo == "http" and c != COD["Campina Grande"]:
+                pg.locator("#painel [data-sec=ano]").scroll_into_view_if_needed(); pg.screenshot(path=str(CAP / f"ficha_anos_{ {SUME: 'sume', SOUSA: 'sousa', JP: 'joao_pessoa'}[c] }.png"))
+        rodape = pg.evaluate("[...document.querySelectorAll('#painel .anocorpo text.obs')].map(e => [e.textContent, e.getAttribute('x') === document.querySelectorAll('#painel .anocorpo text.num')[1].getAttribute('x')])")
+        check(not ruins and rodape == [["pandemia", True]], f"{modo}: ficha com a frase da tendência, Casos | Taxa por 100 mil e 'pandemia' sob 2020 (Sumé, Sousa, João Pessoa, Campina Grande) {ruins[:2]}")
+        pg.evaluate("location.hash = '#como-calcular'"); pg.wait_for_timeout(300)
+        cc = pg.inner_text("#ind-tendencia"); cgab = PONTAS[(COD["Campina Grande"], "total")]
+        check("Tendência 2019–2024" in cc and "(casos em 2024 − casos em 2019) ÷ casos em 2019" in cc and "pandemia" in cc
+              and f"Campina Grande: ({cgab[1]} − {cgab[0]}) ÷ {cgab[0]} = +{fmt(100 * float(variacao(*cgab)), 0)}%: aumentou." in cc, f"{modo}: Como calcular explica a tendência com fórmula, exemplo dos dados e aviso de 2020")
         # Imprimir ficha: folha limpa só com a ficha
         pg.evaluate(f"location.hash = '#mapa-{SOUSA}'"); pg.wait_for_timeout(700)
         pg.evaluate("window.__imp = 0; window.print = function () { window.__imp++; }; 0")
@@ -382,9 +448,12 @@ with sync_playwright() as pw:
         pg.emulate_media(media="print")
         vis = pg.evaluate("""() => ({imp: window.__imp, header: getComputedStyle(document.querySelector('header')).display, main: getComputedStyle(document.querySelector('main')).display,
             folha: getComputedStyle(document.getElementById('impressao')).display, texto: document.getElementById('impressao').innerText,
+            anos: [...document.querySelectorAll('#impressao .graf text.num')].filter(t => t.getBoundingClientRect().height > 0).map(t => t.textContent), tend: document.querySelector('#impressao .tend').innerText.trim(),
             botoes: [...document.querySelectorAll('#impressao button, #impressao a[data-ind]')].filter(b => b.getClientRects().length > 0).length})""")
         check(vis["imp"] == 1 and vis["header"] == "none" and vis["main"] == "none" and vis["folha"] == "block" and "Sousa" in vis["texto"]
               and "Fonte: SINAN" in vis["texto"] and vis["botoes"] == 0, f"{modo}: ficha impressa em folha limpa ({vis['header']}, {vis['folha']}, {vis['botoes']} botões)")
+        check(vis["anos"] == [fmt(REF[(SOUSA, y, "total")]["casos"], 0) for y in pers] and vis["tend"].endswith("2 casos em 2019 e 3 em 2024."),
+              f"{modo}: ficha impressa traz o gráfico por ano e a frase da tendência ({vis['anos']}, {vis['tend']!r})")
         if modo == "http":
             pg.screenshot(path=str(CAP / "ficha_impressa.png"), full_page=True)
             if NAV in ("chrome", "chromium"):   # PDF só existe no Chromium
@@ -406,6 +475,16 @@ with sync_playwright() as pw:
                 ok_cmp &= abs(num_br(tab["linhas"]["Comparação com a média da Paraíba (1 = igual)"][i]) - rr["oe"]) <= 0.005 + 1e-9
             ok_cmp &= abs(num_br(tab["linhas"]["Taxa por 100 mil mulheres por ano"][-1]) - EST[(tab["per"], tab["tipo"])]) <= 0.05 + 1e-9
         check(ok_cmp, f"{modo}: comparação de 3 municípios lado a lado com a média do estado, igual à view")
+        lin = pg.evaluate("""(() => { const g = document.querySelector('#cmpRes .graf svg'); return { rot: g.getAttribute('aria-label'), nomes: [...g.querySelectorAll('text.rot')].map(t => t.textContent),
+            n: g.querySelectorAll('polyline').length, pb: getComputedStyle(g.querySelector('polyline.pb')).strokeDasharray, cores: [...g.querySelectorAll('polyline[data-serie]:not(.pb)')].map(p => p.getAttribute('stroke')),
+            pts: Object.fromEntries([...g.querySelectorAll('polyline')].map(p => [p.dataset.serie, p.getAttribute('points').split(' ').map(q => +q.split(',')[1])])) }; })()""")
+        series = {"0": (SOUSA, "Sousa"), "1": (SUME, "Sumé"), "2": (JP, "João Pessoa"), "pb": (None, "Paraíba")}
+        tx_ano = {k: [REF[(c, y, "total")]["taxa"] if c else EST[(y, "total")] for y in pers] for k, (c, _) in series.items()}
+        ref_y = [(lin["pts"][k][i], tx_ano[k][i]) for k in series for i in range(6)]   # altura na tela = reta da taxa (mesmo eixo para todas)
+        (y1, v1), (y2, v2) = max(ref_y), min(ref_y); incl = (y2 - y1) / (v2 - v1)
+        check(all(f"{n}: " + ", ".join(f"{y} {fmt(v, 1)}" for y, v in zip(pers, tx_ano[k])) in lin["rot"] for k, (_, n) in series.items()) and sorted(lin["nomes"]) == ["João Pessoa", "Paraíba", "Sousa", "Sumé"]
+              and lin["n"] == 4 and lin["pb"] != "none" and len(set(lin["cores"])) == 3 and all(abs(y1 + incl * (v - v1) - yy) < 0.01 for yy, v in ref_y),
+              f"{modo}: comparação com linhas da taxa por ano = views, 3 cores, nome no fim de cada linha e Paraíba tracejada ({lin['nomes']})")
         if modo == "http":
             pg.screenshot(path=str(CAP / "comparar_municipios.png"))
         pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
@@ -464,6 +543,9 @@ with sync_playwright() as pw:
               and all(f"{n} declaram" in concl for n in n_serv.values())
               and pg.locator("#concl li").count() == pg.locator("#concl li .perg").count() >= 10,
               f"{modo}: leituras prontas dos contextos (faixa {rot_max}, local, MUNIC) calculadas, cada uma com pergunta para a gestão")
+        n_comp = TOTAL_MUNICIPIOS - N_TEND["poucos"]
+        check(f"{n_comp} municípios com casos suficientes" in concl and f"{N_TEND['aumentou']} aumentaram, {N_TEND['diminuiu']} diminuíram e {N_TEND['estável']} ficaram estáveis" in concl and f"Os outros {N_TEND['poucos']} têm poucos casos" in concl,
+              f"{modo}: resultado da tendência = cálculo em Python ({N_TEND})")
         graf = pg.evaluate("""(() => { const ac = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim().toLowerCase();
             const linhas = [...document.querySelectorAll('#g-serie polyline')], dl = linhas.filter(l => l.dataset.destaque);
             const rot = [...document.querySelectorAll('#g-serie text.val.destaque')].map(t => t.textContent);
@@ -491,6 +573,9 @@ with sync_playwright() as pw:
             lin = pg.evaluate("() => [...document.querySelectorAll('#tab tbody tr[data-c]')].map(tr => [tr.dataset.c, ...[...tr.querySelectorAll('td')].map(td => td.textContent)])")
             ruins = [ln[0] for ln in lin if abs(num_br(ln[4]) - REF[(ln[0], "all", t)]["taxa"]) > 0.05 + 1e-9 or abs(num_br(ln[5]) - REF[(ln[0], "all", t)]["oe"]) > 0.005 + 1e-9]
             check(len(lin) == TOTAL_MUNICIPIOS and not ruins, f"{modo}: tabela da Análise ({t}) igual à view ({len(ruins)} divergentes)")
+            ruins = [ln[0] for ln in lin if ln[6:12] != [fmt(REF[(ln[0], y, t)]["casos"], 0) for y in pers] or ln[12] != (ICONE[TEND[(ln[0], t)]] + " " + TXT_TEND[TEND[(ln[0], t)]]).strip()]
+            minis = pg.evaluate("[...document.querySelectorAll('#tab tbody tr[data-c] svg.mini')].filter(s => s.getAttribute('aria-hidden') === 'true' && s.getAttribute('width') === '80' && s.getAttribute('height') === '24').length")
+            check(not ruins and minis == TOTAL_MUNICIPIOS, f"{modo}: tabela da Análise ({t}): {len(lin) * 6} células de ano = view, tendência = Python e {minis} minigráficos ({len(ruins)} linhas divergentes)")
             with pg.expect_download() as dl:
                 pg.click("#baixarCsv")
             arq = dl.value.path()
@@ -500,11 +585,23 @@ with sync_playwright() as pw:
             ruins = [x["cod_ibge7"] for x in rows if int(x["casos_2019_2024"]) != REF[(x["cod_ibge7"], "all", t)]["casos"]
                      or abs(dec(x["taxa_100mil_mulheres_ano"]) - REF[(x["cod_ibge7"], "all", t)]["taxa"]) > TOL
                      or abs(dec(x["casos_esperados"]) - REF[(x["cod_ibge7"], "all", t)]["esp"]) > TOL
-                     or abs(dec(x["observado_sobre_esperado"]) - REF[(x["cod_ibge7"], "all", t)]["oe"]) > TOL]
+                     or abs(dec(x["observado_sobre_esperado"]) - REF[(x["cod_ibge7"], "all", t)]["oe"]) > TOL
+                     or [int(x[f"casos_{y}"]) for y in pers] != [REF[(x["cod_ibge7"], y, t)]["casos"] for y in pers] or x["tendencia_2019_2024"] != TXT_TEND[TEND[(x["cod_ibge7"], t)]]]
             check(texto.startswith("﻿") and len(rows) == TOTAL_MUNICIPIOS and len({x["cod_ibge7"] for x in rows}) == TOTAL_MUNICIPIOS and not ruins,
-                  f"{modo}: CSV ({t}) com 223 linhas iguais à view ({len(ruins)} divergentes)")
+                  f"{modo}: CSV ({t}) com 223 linhas iguais à view, com os anos e a tendência ({len(ruins)} divergentes)")
             if modo == "http" and t == "total":
                 (CAP / "exemplo_tabela_total.csv").write_text(texto, encoding="utf-8")
+        # ordenar pela tendência: maior variação primeiro (ou a menor); "poucos casos" sempre no fim
+        pg.select_option("#ttipo", "total"); ordens = []
+        for sentido in ("descending", "ascending"):
+            pg.click("#tab th[data-k=tend]"); pg.wait_for_timeout(150)
+            cs = pg.evaluate("[...document.querySelectorAll('#tab tbody tr[data-c]')].map(tr => tr.dataset.c)")
+            vs = [variacao(*PONTAS[(c, "total")]) for c in cs if TEND[(c, "total")] != "poucos"]
+            ordens.append(pg.get_attribute("#tab th[data-k=tend]", "aria-sort") == sentido and vs == sorted(vs, reverse=sentido == "descending") and len(cs) == TOTAL_MUNICIPIOS
+                          and all(TEND[(c, "total")] == "poucos" for c in cs[len(vs):]))
+        check(ordens == [True, True], f"{modo}: coluna Tendência ordenável nos dois sentidos, com 'poucos casos' no fim {ordens}")
+        if modo == "http":
+            pg.click("#tab th[data-k=casos]"); pg.locator(".tbl").scroll_into_view_if_needed(); pg.wait_for_timeout(150); pg.screenshot(path=str(CAP / "analise_tabela_anos.png"))
         check(not erros, f"{modo}: console sem erros {erros[:2]}")
         ctx.close()
 
@@ -540,10 +637,35 @@ with sync_playwright() as pw:
     pg.screenshot(path=str(CAP / "mapa_foco_teclado.png"))
     pg.keyboard.press("Enter"); pg.wait_for_timeout(700)
     check(pg.locator("#painel").is_visible() and nome_k in pg.inner_text("#painel h2"), f"teclado: Enter num município do mapa abre a ficha ({nome_k})")
-    pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
+    # (o Firefox informa o contorno de 2 px já arredondado pela escala da tela, por isso o mínimo aqui é 1 px, sólido e na cor institucional)
+    # gráfico por ano da ficha: Tab passa por Casos, Taxa e pelas 6 colunas, com foco visível e a dica de cada ano; Esc fecha só a dica
+    ATIVO = """(() => { const e = document.activeElement, g = e.closest('.graf'), d = g && g.querySelector('.dica'), s = getComputedStyle(e);
+        return { ax: e.dataset.ax || '', i: e.dataset.i || '', rot: e.getAttribute('aria-label') || '', foco: e.matches(':focus-visible') && s.outlineStyle === 'solid' && parseFloat(s.outlineWidth) >= 1 && s.outlineColor === getComputedStyle(document.querySelector('#painel a, header .btn')).color, dica: d && !d.hidden ? d.textContent : '' }; })()"""
+    pg.evaluate(f"location.hash = '#mapa-{SUME}'"); pg.wait_for_timeout(700)
+    pg.focus("#painel .tend a"); passos_g = []
+    for _ in range(8):
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(60); passos_g.append(pg.evaluate(ATIVO))
+    casos_s = [REF[(SUME, str(a), "total")]["casos"] for a in ANOS]
+    check([x["ax"] for x in passos_g[:2]] == ["casos", "taxa"] and [x["i"] for x in passos_g[2:]] == list("012345") and all(x["foco"] for x in passos_g)
+          and all(x["dica"].startswith(f"{a}: {n} casos") and x["rot"] for x, a, n in zip(passos_g[2:], ANOS, casos_s)),
+          f"teclado: Tab passa por Casos, Taxa e pelas 6 colunas, com foco visível e dica ({[x['dica'] or x['ax'] for x in passos_g]})")
+    pg.screenshot(path=str(CAP / "ficha_anos_teclado.png"))
+    pg.keyboard.press("Escape"); pg.wait_for_timeout(150)
+    so_dica = pg.evaluate(ATIVO)["dica"] == "" and pg.locator("#painel").is_visible()
+    pg.focus("#painel [data-ax=taxa]"); pg.keyboard.press("Enter"); pg.wait_for_timeout(150)
+    pg.keyboard.press("Tab"); pg.wait_for_timeout(80); d_tx = pg.evaluate(ATIVO)["dica"]
+    check(so_dica and d_tx.startswith(f"2019: {fmt(REF[(SUME, '2019', 'total')]['taxa'], 1)} por 100 mil") and "Paraíba: " + fmt(EST[("2019", "total")], 1) in d_tx,
+          f"teclado: Esc fecha só a dica; Enter em Taxa troca o gráfico e a dica traz a Paraíba ({d_tx!r})")
+    pg.focus("#painel h2"); pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
     pg.focus("#abrirComparar"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
     pg.keyboard.type("Sousa"); pg.keyboard.press("Tab"); pg.keyboard.type("Patos"); pg.wait_for_timeout(300)
     check(pg.evaluate("document.getElementById('cmp').open") and pg.locator("#cmpRes table").count() == 1, "teclado: comparar municípios só com o teclado")
+    pg.keyboard.press("Tab"); passos_g = []
+    for _ in range(6):
+        pg.keyboard.press("Tab"); pg.wait_for_timeout(60); passos_g.append(pg.evaluate(ATIVO))
+    check([x["i"] for x in passos_g] == list("012345") and all(x["foco"] and "Sousa: " in x["dica"] and "Patos: " in x["dica"] and "Paraíba: " in x["dica"] for x in passos_g),
+          f"teclado: Tab passa pelos 6 anos do gráfico da comparação, com foco visível e dica ({passos_g[-1]['dica']!r})")
+    pg.focus("#cmp2")
     # No Firefox o 1º Esc fecha a lista de sugestões do campo (comportamento do navegador); o 2º fecha a janela
     esc = 0
     while pg.evaluate("document.getElementById('cmp').open") and esc < 2:
@@ -552,6 +674,8 @@ with sync_playwright() as pw:
     pg.focus("button[data-v=analise]"); pg.keyboard.press("Enter"); pg.wait_for_timeout(300)
     pg.focus("#tab th[data-k=taxa]"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
     check(pg.locator("#v-analise").is_visible() and pg.get_attribute("#tab th[data-k=taxa]", "aria-sort") == "descending", "teclado: abrir Análise e ordenar a tabela com Enter")
+    pg.focus("#tab th[data-k=tend]"); pg.keyboard.press("Enter"); pg.wait_for_timeout(200)
+    check(pg.get_attribute("#tab th[data-k=tend]", "aria-sort") == "descending" and pg.evaluate("getComputedStyle(document.activeElement).outlineStyle") != "none", "teclado: ordenar a tabela pela Tendência com Enter, com foco visível")
     check(not erros_k, f"teclado: console sem erros {erros_k[:2]}")
     ctx.close()
 
@@ -704,6 +828,12 @@ with sync_playwright() as pw:
             esperado_secs = {"ind": True, "faixa": False, "ano": False, "local": False, "rede": False} if cel else {k: True for k in ["ind", "faixa", "ano", "local", "rede"]}
             check(secs == esperado_secs, f"{nome}_{tema}: seções da ficha {'recolhidas no celular (só os indicadores abertos)' if cel else 'abertas na tela grande'} {secs}")
             pg.screenshot(path=str(CAP / f"{rot}_mapa_ficha.png"))
+            # gráfico por ano dentro da ficha, sem cortar número nem ano
+            pg.evaluate("document.querySelector('#painel [data-sec=ano]').open = true"); pg.click("#painel [data-ax=taxa]"); pg.wait_for_timeout(150)
+            cabe = pg.evaluate("""(() => { const p = document.getElementById('painel').getBoundingClientRect(), g = document.querySelector('#painel .graf svg'), r = g.getBoundingClientRect();
+                return r.left >= p.left && r.right <= p.right && document.getElementById('painel').scrollWidth <= document.getElementById('painel').clientWidth + 1
+                  && [...g.querySelectorAll('text')].every(t => { const q = t.getBoundingClientRect(); return q.left >= r.left - 1 && q.right <= r.right + 1 && q.top >= r.top - 1 && q.bottom <= r.bottom + 1; }); })()""")
+            check(cabe, f"{rot}: gráfico por ano cabe na ficha, sem texto cortado")
             pg.evaluate("location.hash = '#analise'"); pg.wait_for_timeout(400)
             pg.screenshot(path=str(CAP / f"{rot}_analise.png"))
             pg.evaluate("location.hash = '#como-calcular'"); pg.wait_for_timeout(300)
