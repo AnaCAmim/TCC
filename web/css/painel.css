@@ -160,6 +160,22 @@ select,input[type=search],input[type=text]{width:100%;font:inherit;padding:7px 9
 .barras .tr.semtaxa{background:transparent}
 .leg-ref{font-size:12px;color:var(--ink-3);margin-top:4px}
 .fxtop{font-size:13px;margin:4px 0 6px;color:var(--ink)}
+/* gráficos por ano (ficha e comparação): SVG + um botão transparente por ano, que mostra a dica */
+.graf{position:relative;max-width:420px}
+.graf svg{display:block}
+.graf .col{fill:var(--barra)}
+.graf .pb{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 3}
+.graf .num{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.graf .obs{font-size:11px;fill:var(--ink-3)}
+.graf .alvo{position:absolute;top:0;bottom:0;border:0;padding:0;background:none;border-radius:2px;cursor:default}
+.graf .alvo:focus-visible{outline-offset:-2px}
+.graf .dica{position:absolute;z-index:5;pointer-events:none;background:var(--ink);color:var(--bg);padding:5px 9px;border-radius:2px;font-size:13px;line-height:1.4;white-space:pre;width:max-content;max-width:100%}
+.cmpgraf h3{margin:14px 0 4px}
+.cmpgraf .graf{max-width:780px}
+.cmpgraf .leg-ref{margin:4px 0 14px}
+.tend{font-size:14px;margin:2px 0 4px}
+.tend .ic{font-weight:600}
+.tend a{font-size:12.5px;white-space:nowrap}
 details.sec{border-top:1px solid var(--line);padding:6px 0 6px}
 details.sec>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;min-height:38px}
 details.sec>summary::-webkit-details-marker{display:none}
@@ -209,8 +225,21 @@ th[data-k]{cursor:pointer;user-select:none}
 tbody tr[data-c]{cursor:pointer}
 tbody tr[data-c]:hover{background:var(--surface-2)}
 td.vazio{text-align:left;color:var(--ink-2);padding:12px 8px}
-#tab{max-width:820px}
-#tab th:not(:first-child),#tab td:not(:first-child){width:1%;white-space:nowrap;padding-left:24px}
+/* tabela dos municípios: 13 colunas; o nome fica fixo à esquerda quando a tabela rola para o lado */
+#tab th:not(:first-child),#tab td:not(:first-child){width:1%;white-space:nowrap;padding-left:12px}
+#tab thead th{vertical-align:bottom;line-height:1.3;z-index:2}
+#tab thead th:nth-child(4),#tab thead th:nth-child(5){white-space:normal;min-width:126px}
+#tab th:first-child,#tab tr[data-c] td:first-child{position:sticky;left:0;z-index:1;background:var(--bg)}
+#tab thead th:first-child{z-index:3}
+#tab tbody tr[data-c]:hover td:first-child{background:var(--surface-2)}
+#tab th.tend,#tab td.tend{text-align:left;min-width:138px;white-space:normal;line-height:1.25}
+#tab td.tend[data-nivel="poucos"]{color:var(--ink-3);font-size:12.5px}
+#tab th.graf-mini,#tab td.graf-mini{text-align:left}
+#tab td.graf-mini{padding-top:3px;padding-bottom:3px}
+#tab td.notas{text-align:left;white-space:normal;color:var(--ink-3);font-size:13px}
+.mini{display:block}
+.mini polyline{fill:none;stroke:var(--barra);stroke-width:1.5;stroke-linejoin:round}
+.mini circle{fill:var(--ink)}
 .tbl{max-height:460px;overflow:auto}
 .tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .tools select,.tools input{width:auto;margin:0}
@@ -307,6 +336,8 @@ footer{background:var(--bg);border-top:1px solid var(--line);font-size:12px;colo
   #impressao .barras .tr{background:#eee}
   #impressao .barras .b{background:#2a5f9e;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #impressao .barras .ref{background:#000}
+  #impressao .graf{--ink:#000;--ink-2:#333;--ink-3:#444;--surface:#fff;--borda:#777;break-inside:avoid}
+  #impressao .graf .col{fill:#2a5f9e;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #impressao .barra100 span,#impressao .leg100 .sw{print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #impressao .rodape{margin-top:14px;font-size:9.5pt;color:#444;border-top:1px solid #bbb;padding-top:6px}
 }

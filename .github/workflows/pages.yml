@@ -1,6 +1,6 @@
 # Publica a pasta web/ (o painel) no GitHub Pages.
 # Este arquivo fica na main para o botão "Run workflow" aparecer em Actions.
-# Por padrão publica o painel do ramo bases-contexto; no botão dá para escolher outro ramo.
+# Por padrão publica o painel do ramo main; no botão dá para escolher outro ramo.
 # Requer, uma vez: Settings → Pages → Source = "GitHub Actions".
 name: Publicar painel no GitHub Pages
 
@@ -10,7 +10,7 @@ on:
       ramo:
         description: "Ramo cujo painel (pasta web/) será publicado"
         required: true
-        default: bases-contexto
+        default: main
   push:
     branches: [main]
     paths: [".github/workflows/pages.yml"]
@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ramo || 'bases-contexto' }}
+          ref: ${{ inputs.ramo || 'main' }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

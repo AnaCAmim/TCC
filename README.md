@@ -13,8 +13,9 @@ Painel web com as notificações de violência contra a mulher nos 223 municípi
 - Mapa coroplético (taxa e comparação com a média) e de círculos proporcionais (casos).
 - Ranking dos 10 maiores e dos 10 menores valores.
 - Ficha do município, com impressão e link direto (`#mapa-<código IBGE>`).
-- Comparação de 2 ou 3 municípios.
-- Tabela dos municípios com download em CSV e exportação do mapa em PNG.
+- Série anual na ficha: colunas de 2019 a 2024, em casos ou em taxa por 100 mil com a linha da Paraíba, e a frase da tendência.
+- Comparação de 2 ou 3 municípios, com a taxa por ano em linhas.
+- Tabela dos municípios com os casos de cada ano, a tendência e um minigráfico; download em CSV e exportação do mapa em PNG.
 - Tela "Como calcular", com a fórmula e um exemplo de cada indicador.
 - Temas claro e escuro; uso completo pelo teclado.
 
@@ -56,6 +57,19 @@ web/                   front-end estático
 | Faixa etária | Casos por faixa; taxa da faixa = casos da faixa ÷ mulheres da faixa × 100.000 ÷ 6 |
 | Comparação com a média da Paraíba | casos ÷ esperado, com esperado = mulheres do município × (casos da Paraíba ÷ mulheres da Paraíba) |
 
+### Tendência 2019–2024
+
+Leitura da série anual de cada município, por tipo de violência. Não é um indicador novo. Com *a* = casos em 2019 e *b* = casos em 2024:
+
+| Condição | O painel mostra |
+|---|---|
+| a + b menor que 20 | Poucos casos para indicar tendência |
+| (b − a) ÷ a igual a +20% ou mais, ou nenhum caso em 2019 | ↑ aumentou |
+| (b − a) ÷ a igual a −20% ou menos | ↓ diminuiu |
+| entre os dois limites | → estável |
+
+Exemplo: Campina Grande passou de 103 para 235 casos, (235 − 103) ÷ 103 = +128%: aumentou. Em todos os tipos de violência, 32 municípios têm 20 casos ou mais somando os dois anos: 17 aumentaram, 6 diminuíram e 9 ficaram estáveis. A conta usa só as duas pontas; em 2020, ano da pandemia, as notificações caíram na Paraíba (de 1.740 para 1.256), e isso aparece no gráfico.
+
 As fontes e datas de acesso de cada arquivo estão em [`dados/brutos/FONTES.md`](dados/brutos/FONTES.md).
 
 ## Como Executar
@@ -74,9 +88,11 @@ O script confere os dados brutos, carrega o banco (container `pgtcc`, banco `web
 
 | Arquivo | O que testa |
 |---|---|
-| `testes/testar_dados.py` | Totais e coerência do banco |
+| `testes/testar_dados.py` | Totais e coerência do banco, série anual e tendência |
 | `testes/testar_front.py` | Painel no navegador, comparado com as views, nos modos arquivo e servidor |
 | `testes/testar_usabilidade.py` | Tarefas, contraste, daltonismo e tela de celular |
+
+A tendência é refeita em Python em `testes/tendencia.py` e comparada com a do painel em todos os municípios e tipos. São 70 verificações dos dados, 205 do painel no Chrome (204 no Firefox e no WebKit) e 33 de usabilidade.
 
 Os testes rodam no `atualizar.bat`. Para repeti-los no Firefox e no WebKit, use `testar_navegadores.bat`.
 
