@@ -160,6 +160,19 @@ select,input[type=search],input[type=text]{width:100%;font:inherit;padding:7px 9
 .barras .tr.semtaxa{background:transparent}
 .leg-ref{font-size:12px;color:var(--ink-3);margin-top:4px}
 .fxtop{font-size:13px;margin:4px 0 6px;color:var(--ink)}
+/* gráficos por ano (ficha e comparação): SVG + um botão transparente por ano, que mostra a dica */
+.graf{position:relative;max-width:420px}
+.graf svg{display:block}
+.graf .col{fill:var(--barra)}
+.graf .pb{fill:none;stroke:var(--ink);stroke-width:1.5;stroke-dasharray:5 3}
+.graf .num{paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+.graf .obs{font-size:11px;fill:var(--ink-3)}
+.graf .alvo{position:absolute;top:0;bottom:0;border:0;padding:0;background:none;border-radius:2px;cursor:default}
+.graf .alvo:focus-visible{outline-offset:-2px}
+.graf .dica{position:absolute;z-index:5;pointer-events:none;background:var(--ink);color:var(--bg);padding:5px 9px;border-radius:2px;font-size:13px;line-height:1.4;white-space:pre;width:max-content;max-width:100%}
+.tend{font-size:14px;margin:2px 0 4px}
+.tend .ic{font-weight:600}
+.tend a{font-size:12.5px;white-space:nowrap}
 details.sec{border-top:1px solid var(--line);padding:6px 0 6px}
 details.sec>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:6px;min-height:38px}
 details.sec>summary::-webkit-details-marker{display:none}
@@ -307,6 +320,8 @@ footer{background:var(--bg);border-top:1px solid var(--line);font-size:12px;colo
   #impressao .barras .tr{background:#eee}
   #impressao .barras .b{background:#2a5f9e;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #impressao .barras .ref{background:#000}
+  #impressao .graf{--ink:#000;--ink-2:#333;--ink-3:#444;--surface:#fff;--borda:#777;break-inside:avoid}
+  #impressao .graf .col{fill:#2a5f9e;print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #impressao .barra100 span,#impressao .leg100 .sw{print-color-adjust:exact;-webkit-print-color-adjust:exact}
   #impressao .rodape{margin-top:14px;font-size:9.5pt;color:#444;border-top:1px solid #bbb;padding-top:6px}
 }

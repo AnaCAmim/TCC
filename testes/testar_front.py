@@ -327,7 +327,7 @@ with sync_playwright() as pw:
         pg.evaluate(f"location.hash = '#mapa-{SOUSA}'"); pg.wait_for_timeout(700)
         ficha = pg.inner_text("#painel"); r = REF[(SOUSA, "all", "total")]
         links = pg.evaluate("[...document.querySelectorAll('#painel a[data-ind]')].map(a => a.dataset.ind)")
-        check(pg.locator("#painel .ind5 .it").count() == 5 and sorted(links) == ["casos", "faixa", "oe", "taxa", "tipos"]
+        check(pg.locator("#painel .ind5 .it").count() == 5 and sorted(links) == ["casos", "faixa", "oe", "taxa", "tendencia", "tipos"]
               and fmt(r["taxa"], 1) in ficha and fmt(r["oe"], 2) in ficha and fmt(EST[("all", "total")], 1) in ficha and "Casos por ano" in ficha,
               f"{modo}: ficha de Sousa com 5 indicadores, média do estado, série anual e links 'como calcular'")
         rs = REGREF[(MUNREG[SOUSA], "all", "total")]

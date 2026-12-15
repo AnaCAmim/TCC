@@ -42,5 +42,34 @@ WS.util = (function () {
       '<ul class="leg100">' + itens.map(i => '<li data-k="' + i.k + '"><span class="sw" style="background:' + i.cor + '"></span><span>' + i.rot + ': <b>' + nf(i.n) + '</b> ' +
         (i.n === 1 ? 'caso' : 'casos') + ' (<span class="pct">' + np(pct(i.n)) + '</span>)</span></li>').join('') + '</ul>';
   }
-  return { $, nf, np, css, semAc, esc, toast, copiar, baixar, barra100 };
+  // Gráfico por ano com dica: o SVG é a imagem (role="img", com todos os números no aria-label) e, por cima, um botão
+  // transparente por ano mostra a dica no mouse, no toque e no teclado. W, H: viewBox; alvos: [{ x0, x1, y, t, rot }] na mesma escala
+  // (y = onde a dica se apoia; sem y, a dica fica ao lado do ano, para não cobrir as linhas)
+  function grafDica(svg, W, H, alvos) {
+    const pc = (v, t) => (100 * v / t).toFixed(3) + '%';
+    return '<div class="graf">' + svg + alvos.map((a, i) => '<button type="button" class="alvo noprint" tabindex="0" data-i="' + i + '" style="left:' + pc(a.x0, W) + ';width:' + pc(a.x1 - a.x0, W) + '"' +
+      (a.y == null ? '' : ' data-base="' + pc(H - a.y, H) + '"') + ' data-t="' + esc(a.t) + '" aria-label="' + esc(a.rot || a.t) + '"></button>').join('') + '<div class="dica noprint" aria-hidden="true" hidden></div></div>';
+  }
+  function dicaAno(b) {
+    const g = b.closest('.graf'), d = g.querySelector('.dica'), LG = g.clientWidth;
+    d.textContent = b.dataset.t; d.hidden = false;
+    const w = d.offsetWidth, cabe = x => Math.max(0, Math.min(LG - w, x));
+    if (b.dataset.base) { d.style.bottom = 'calc(' + b.dataset.base + ' + 4px)'; d.style.left = cabe(b.offsetLeft + b.offsetWidth / 2 - w / 2) + 'px'; }
+    else { const dir = b.offsetLeft + b.offsetWidth + 4; d.style.top = '0'; d.style.left = cabe(dir + w <= LG ? dir : b.offsetLeft - w - 4) + 'px'; }
+  }
+  function semDicaAno(g) { const d = g && g.querySelector('.dica'); if (d) d.hidden = true; }
+  const alvoDe = e => e.target.closest && e.target.closest('.graf .alvo');
+  ['mouseover', 'focusin', 'click'].forEach(ev => document.addEventListener(ev, e => { const b = alvoDe(e); if (b) dicaAno(b); }));
+  document.addEventListener('mouseout', e => {
+    const b = alvoDe(e); if (!b) return;
+    const f = document.activeElement, g = b.closest('.graf');
+    if (f !== b && g.contains(f) && f.matches('.alvo:focus-visible')) dicaAno(f); else if (f !== b || !f.matches(':focus-visible')) semDicaAno(g);
+  });
+  document.addEventListener('focusout', e => { const b = alvoDe(e); if (b) semDicaAno(b.closest('.graf')); });
+  // Esc com o foco num ano: o 1º fecha só a dica; o 2º fecha a ficha ou a comparação, como antes
+  document.addEventListener('keydown', e => {
+    const b = e.key === 'Escape' && alvoDe(e), d = b && b.closest('.graf').querySelector('.dica');
+    if (d && !d.hidden) { d.hidden = true; e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  return { $, grafDica, nf, np, css, semAc, esc, toast, copiar, baixar, barra100 };
 })();
