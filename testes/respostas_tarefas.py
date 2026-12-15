@@ -27,5 +27,5 @@ def respostas_certas(dados):
                "pct": round(100 * max(cg) / sum(por_nome["Campina Grande"]["faixa"]))},
         "T4": {"sexual_2019": sx[0], "sexual_2024": sx[-1], "variacao_pct": round(100 * (sx[-1] / sx[0] - 1)),
                "resposta": "cresceu" if sx[-1] > sx[0] else "não cresceu"},
-        "T5": {"linhas_csv": len(P), "cabecalho": "cod_ibge7;municipio;mulheres_censo2022;casos_2019_2024;taxa_100mil_mulheres_ano;casos_esperados;observado_sobre_esperado"},
+        "T5": {"linhas_csv": len(P), "cabecalho": "cod_ibge7;municipio;mulheres_censo2022;casos_2019_2024;taxa_100mil_mulheres_ano;casos_esperados;observado_sobre_esperado;" + ";".join(f"casos_{a}" for a in anos) + ";tendencia_2019_2024"},
     }

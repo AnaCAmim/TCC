@@ -32,8 +32,11 @@ WS.analise = (function () {
     const servOrd = [...SERV].sort((x, y) => nServ(y[0]) - nServ(x[0]));
     const semDado = SERV.filter(([k]) => nSemDado(k)).map(([k, n]) => '<b>' + nf(nSemDado(k)) + '</b> sem dado sobre ' + n).join('; ');
     const b = x => '<b>' + x + '</b>';
+    // tendência 2019–2024 (todos os tipos): municípios com 20 casos ou mais nos dois anos somados
+    const tend = props.map(p => C.tendencia(p, 'total').nivel), nT = k => tend.filter(x => x === k).length, nPoucos = nT('poucos'), nComp = props.length - nPoucos;
     const L = [
       ['As notificações cresceram de 2019 a 2024, com queda em 2020.', 'Foram ' + b(nf(st[0])) + ' casos em 2019, ' + b(nf(st[1])) + ' em 2020 e ' + b(nf(st[5])) + ' em 2024. A queda de 2020 coincide com a pandemia. O dado não separa aumento da violência de aumento da notificação.', 'O aumento acompanhou a abertura de serviços que notificam?'],
+      ['Entre os ' + nf(nComp) + ' municípios com casos suficientes para comparar, as notificações aumentaram em ' + nf(nT('aumentou')) + '.', 'São os municípios com ' + b(nf(C.TEND_MIN) + ' casos ou mais') + ' somando 2019 e 2024: ' + b(nf(nT('aumentou'))) + ' aumentaram, ' + b(nf(nT('diminuiu'))) + ' diminuíram e ' + b(nf(nT('estável'))) + ' ficaram estáveis (variação menor que ' + nf(100 * C.TEND_LIM) + '%). Os outros ' + b(nf(nPoucos)) + ' têm poucos casos para indicar tendência.', 'Onde as notificações diminuíram, o que mudou: a violência, o atendimento ou o registro?'],
       ['A violência física é a mais notificada; a sexual foi a que mais cresceu.', 'A física aparece em ' + b(pct(C.casosEstado('fisica', 'all'), tot)) + ' das notificações. A sexual passou de ' + b(nf(sx[0])) + ' casos em 2019 para ' + b(nf(sx[5])) + ' em 2024 (' + b('+' + nf(100 * (sx[5] / sx[0] - 1), 0) + '%') + ').', 'O atendimento à violência sexual acompanhou esse crescimento?'],
       ['Meninas e mulheres jovens concentram os casos.', 'De 20 a 39 anos: ' + b(pct(fx[5] + fx[6], tot)) + ' dos casos. De 10 a 19 anos: ' + b(pct(fx[3] + fx[4], tot)) + '. Até 9 anos: ' + b(pct(fx[0] + fx[1] + fx[2], tot)) + '.', 'A escola e a rede de proteção à criança e ao adolescente participam da notificação?'],
       ['Os casos se concentram nos municípios maiores.', esc(jp.nome) + ' tem ' + b(pct(jp.pop, C.POP)) + ' das mulheres da Paraíba e ' + b(pct(C.casos(jp, 'total', 'all'), tot)) + ' dos casos notificados. Registra ' + b(nf(C.oe(jp, 'total', 'all'), 1) + ' vezes') + ' mais notificações que a média da Paraíba, considerando o número de mulheres. Os 5 municípios com mais casos somam ' + b(pct(comMais.slice(0, 5).reduce((s, p) => s + C.casos(p, 'total', 'all'), 0), tot)) + ' dos casos.', 'A rede da capital atende mulheres de outros municípios?'],
@@ -115,15 +118,23 @@ WS.analise = (function () {
 
   /* tabela + CSV */
   const T = { k: 'casos', desc: true };
-  const linhasTabela = t => C.F.map(f => { const p = f.properties; return { cod: p.cod, nome: p.nome, pop: p.pop, casos: C.casos(p, t, 'all'), taxa: C.taxa(p, t, 'all'), esperado: C.esperado(p, t, 'all'), oe: C.oe(p, t, 'all'), pouco: C.casos(p, t, 'all') < 10 }; });
+  // minigráfico da linha: só o desenho da série, cada um na escala do próprio município (os números estão nas colunas ao lado)
+  function mini(v) {
+    const W = 80, H = 24, m = 3, mx = Math.max(1, ...v), x = i => m + i * (W - 2 * m) / (v.length - 1), y = q => H - m - q / mx * (H - 2 * m), u = v.length - 1;
+    return '<svg class="mini" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" aria-hidden="true" focusable="false"><polyline points="' + v.map((q, i) => x(i).toFixed(1) + ',' + y(q).toFixed(1)).join(' ') + '"/><circle cx="' + x(u) + '" cy="' + y(v[u]).toFixed(1) + '" r="2.5"/></svg>';
+  }
+  // valor para ordenar: anos (a0 a a5) e tendência pela variação; null = poucos casos, sempre no fim da lista
+  const ordemTend = t => (t.nivel === 'poucos' ? null : t.var == null ? Number.MAX_VALUE : t.var);
+  const linhasTabela = t => C.F.map(f => { const p = f.properties, td = C.tendencia(p, t); return { anos: p.casos[t], ...Object.fromEntries(p.casos[t].map((c, i) => ['a' + i, c])), td, tend: ordemTend(td), cod: p.cod, nome: p.nome, pop: p.pop, casos: C.casos(p, t, 'all'), taxa: C.taxa(p, t, 'all'), esperado: C.esperado(p, t, 'all'), oe: C.oe(p, t, 'all'), pouco: C.casos(p, t, 'all') < 10 }; });
   function tabela() {
     const t = $('ttipo').value, q = semAc($('tbusca').value);
     const rows = linhasTabela(t).filter(r => !q || semAc(r.nome).includes(q));
-    rows.sort((a, b) => { const va = a[T.k], vb = b[T.k]; return (typeof va === 'string' ? va.localeCompare(vb, 'pt') : va - vb) * (T.desc ? -1 : 1); });
-    $('tab').querySelector('tbody').innerHTML = rows.map(r => '<tr data-c="' + r.cod + '" tabindex="0"><td>' + esc(r.nome) + (r.pouco ? ' <span title="Menos de 10 casos: valores instáveis" style="color:var(--warn-ink)">*</span>' : '') + '</td><td>' + nf(r.pop) + '</td><td>' + nf(r.casos) + '</td><td>' + nf(r.taxa, 1) + '</td><td>' + nf(r.oe, 2) + '</td></tr>').join('') +
-      (rows.length ? '' : '<tr><td colspan="5" class="vazio">Nenhum município encontrado para "' + esc($('tbusca').value.trim()) + '". Confira o nome (acentos e maiúsculas não importam).</td></tr>') +
-      '<tr><td colspan="5" style="text-align:left;color:var(--ink-3)">* Menos de 10 casos em 6 anos: taxa e comparação com a média instáveis.</td></tr>';
-    $('tab').querySelectorAll('th').forEach(th => {
+    rows.sort((a, b) => { const va = a[T.k], vb = b[T.k]; if (va == null || vb == null) return (va == null) - (vb == null); return (typeof va === 'string' ? va.localeCompare(vb, 'pt') : va - vb) * (T.desc ? -1 : 1); });
+    $('tab').querySelector('tbody').innerHTML = rows.map(r => '<tr data-c="' + r.cod + '" tabindex="0"><td>' + esc(r.nome) + (r.pouco ? ' <span title="Menos de 10 casos: valores instáveis" style="color:var(--warn-ink)">*</span>' : '') + '</td><td>' + nf(r.pop) + '</td><td>' + nf(r.casos) + '</td><td>' + nf(r.taxa, 1) + '</td><td>' + nf(r.oe, 2) + '</td>' + r.anos.map(c => '<td class="ano">' + nf(c) + '</td>').join('') +
+      '<td class="tend" data-nivel="' + r.td.nivel + '">' + (r.td.ic ? '<span aria-hidden="true">' + r.td.ic + '</span> ' : '') + r.td.txt + '</td><td class="graf-mini">' + mini(r.anos) + '</td></tr>').join('') +
+      (rows.length ? '' : '<tr><td colspan="13" class="vazio">Nenhum município encontrado para "' + esc($('tbusca').value.trim()) + '". Confira o nome (acentos e maiúsculas não importam).</td></tr>') +
+      '<tr><td colspan="13" class="notas">* Menos de 10 casos em 6 anos: taxa e comparação com a média instáveis.<br>Tendência: casos de 2024 comparados com os de 2019. Aumentou ou diminuiu: variação de ' + nf(100 * C.TEND_LIM) + '% ou mais. Com menos de ' + C.TEND_MIN + ' casos nos dois anos somados, não há tendência. Em 2020, ano da pandemia, as notificações caíram.<br>Gráfico: de 2019 a 2024, cada linha na escala do próprio município.</td></tr>';
+    $('tab').querySelectorAll('th[data-k]').forEach(th => {
       th.textContent = th.textContent.replace(/ [▲▼]$/, '') + (th.dataset.k === T.k ? (T.desc ? ' ▼' : ' ▲') : '');
       th.setAttribute('aria-sort', th.dataset.k === T.k ? (T.desc ? 'descending' : 'ascending') : 'none');
     });
@@ -131,8 +142,8 @@ WS.analise = (function () {
   // CSV dos 223 municípios (tipo escolhido, 2019 a 2024), separador ";" e vírgula decimal para abrir direto no Excel/Calc
   function csv() {
     const t = $('ttipo').value, dec = (v, d) => v.toFixed(d).replace('.', ',');
-    const cab = 'cod_ibge7;municipio;mulheres_censo2022;casos_2019_2024;taxa_100mil_mulheres_ano;casos_esperados;observado_sobre_esperado';
-    const linhas = linhasTabela(t).sort((a, b) => a.cod.localeCompare(b.cod)).map(r => [r.cod, '"' + r.nome.replace(/"/g, '""') + '"', r.pop, r.casos, dec(r.taxa, 4), dec(r.esperado, 4), dec(r.oe, 4)].join(';'));
+    const cab = 'cod_ibge7;municipio;mulheres_censo2022;casos_2019_2024;taxa_100mil_mulheres_ano;casos_esperados;observado_sobre_esperado;' + C.ANOS.map(a => 'casos_' + a).join(';') + ';tendencia_2019_2024';
+    const linhas = linhasTabela(t).sort((a, b) => a.cod.localeCompare(b.cod)).map(r => [r.cod, '"' + r.nome.replace(/"/g, '""') + '"', r.pop, r.casos, dec(r.taxa, 4), dec(r.esperado, 4), dec(r.oe, 4), ...r.anos, r.td.txt].join(';'));
     WS.util.baixar('violencia_mulher_pb_' + t + '_2019-2024.csv', '﻿' + cab + '\r\n' + linhas.join('\r\n') + '\r\n', 'text/csv;charset=utf-8');
   }
 
