@@ -170,6 +170,9 @@ select,input[type=search],input[type=text]{width:100%;font:inherit;padding:7px 9
 .graf .alvo{position:absolute;top:0;bottom:0;border:0;padding:0;background:none;border-radius:2px;cursor:default}
 .graf .alvo:focus-visible{outline-offset:-2px}
 .graf .dica{position:absolute;z-index:5;pointer-events:none;background:var(--ink);color:var(--bg);padding:5px 9px;border-radius:2px;font-size:13px;line-height:1.4;white-space:pre;width:max-content;max-width:100%}
+.cmpgraf h3{margin:14px 0 4px}
+.cmpgraf .graf{max-width:780px}
+.cmpgraf .leg-ref{margin:4px 0 14px}
 .tend{font-size:14px;margin:2px 0 4px}
 .tend .ic{font-weight:600}
 .tend a{font-size:12.5px;white-space:nowrap}

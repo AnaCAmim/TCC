@@ -368,7 +368,7 @@ WS.mapa = (function () {
       : t.txt + ': ' + nCasos(t.a) + ' em ' + a0 + ' e ' + nf(t.b) + ' em ' + a1 + '.') + ' ' + linkCalc('tendencia') + '</p>';
   }
   const ANO_PANDEMIA = 2020;   // a queda de 2020 coincide com a pandemia: o ano leva a palavra no rodapé
-  const rodapeAno = (a, x, H) => '<text x="' + x + '" y="' + (H - 18) + '" text-anchor="middle">' + a + '</text>' + (a === ANO_PANDEMIA ? '<text class="obs" x="' + x + '" y="' + (H - 4) + '" text-anchor="middle">pandemia</text>' : '');
+  const rodapeAno = (a, x, H, aperto) => '<text x="' + x + '" y="' + (H - 18) + '" text-anchor="middle"' + (aperto ? ' style="font-size:10.5px"' : '') + '>' + a + '</text>' + (a === ANO_PANDEMIA ? '<text class="obs" x="' + x + '" y="' + (H - 4) + '" text-anchor="middle">pandemia</text>' : '');
   // modo 'casos': colunas com o número de casos; modo 'taxa': casos do ano ÷ mulheres × 100.000, com a Paraíba em linha tracejada
   function colunasAno(p, tipo, modo) {
     const W = 318, H = 176, topo = 20, pe = 34, h = H - topo - pe, passo = W / C.ANOS.length, larg = 34, taxa = modo === 'taxa';
@@ -511,6 +511,49 @@ WS.mapa = (function () {
     compararRender();
     const vazio = ins.find(i => !i.value); (vazio || ins[0]).focus();
   }
+  // Taxa por ano dos municípios escolhidos e da Paraíba (tracejada). Cada série tem cor, marcador próprio e o nome no fim da linha
+  const CORES_CMP = ['--accent', '--simbolo', '--barra'];
+  function marcador(k, x, y, cor) {
+    const at = ' fill="var(' + cor + ')" stroke="var(--surface)" stroke-width="1.5"';
+    return k === 0 ? '<circle cx="' + x + '" cy="' + y + '" r="4.5"' + at + '/>' : k === 1 ? '<rect x="' + (x - 4.2) + '" y="' + (y - 4.2) + '" width="8.4" height="8.4"' + at + '/>'
+      : '<path d="M' + x + ' ' + (y - 5.4) + 'L' + (x + 5.2) + ' ' + (y + 4) + 'H' + (x - 5.2) + 'Z"' + at + '/>';
+  }
+  // nome comprido em duas linhas, quebrado no espaço mais perto do meio
+  function duasLinhas(n) {
+    if (n.length <= 16) return [n];
+    const esp = [...n].map((c, i) => (c === ' ' ? i : -1)).filter(i => i > 0); if (!esp.length) return [n];
+    const m = esp.reduce((a, b) => (Math.abs(b - n.length / 2) < Math.abs(a - n.length / 2) ? b : a)); return [n.slice(0, m), n.slice(m + 1)];
+  }
+  function linhasAno(ps, tipo, larg) {
+    const series = ps.map((p, k) => ({ nome: p.nome, v: C.ANOS.map((_, i) => C.taxaAno(p, tipo, i)), n: p.casos[tipo], k, cor: CORES_CMP[k] }))
+      .concat({ nome: 'Paraíba', v: C.ANOS.map((_, i) => C.taxaAnoEstado(tipo, i)), pb: true });
+    series.forEach(s => { s.rot = duasLinhas(s.nome); });
+    const W = Math.max(300, Math.min(780, Math.round(larg))), H = 270;
+    const bruto = Math.max(1, ...series.flatMap(s => s.v)) / 4, p10 = 10 ** Math.floor(Math.log10(bruto)), passo = [1, 2, 2.5, 5, 10].map(k => k * p10).find(k => k >= bruto), mx = passo * Math.ceil(4 * bruto / passo), dec = passo % 1 ? 1 : 0;
+    // margens pelo tamanho do texto: números do eixo à esquerda, nomes à direita
+    const m = { l: 12 + Math.round(6.6 * nf(mx, dec).length), r: 25 + Math.round(6.2 * Math.max(...series.flatMap(s => s.rot.map(x => x.length)))), t: 12, b: 36 }, w = W - m.l - m.r, h = H - m.t - m.b;
+    const x = i => m.l + i * w / (C.ANOS.length - 1), y = q => m.t + h - q / mx * h, u = C.ANOS.length - 1;
+    let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" role="img" aria-label="Taxa por 100 mil mulheres em cada ano. ' + esc(series.map(se => se.nome + ': ' + C.ANOS.map((a, i) => a + ' ' + nf(se.v[i], 1)).join(', ')).join('. ')) + '">';
+    for (let g = 0; g <= mx + passo / 2; g += passo) s += '<line x1="' + m.l + '" x2="' + (m.l + w) + '" y1="' + y(g) + '" y2="' + y(g) + '" stroke="var(--line)"/><text x="' + (m.l - 6) + '" y="' + (y(g) + 4) + '" text-anchor="end">' + nf(g, dec) + '</text>';
+    C.ANOS.forEach((a, i) => { s += rodapeAno(a, x(i), H, w / u < 36); });
+    series.slice().reverse().forEach(se => {   // a Paraíba atrás; o 1º município por cima
+      const pts = se.v.map((q, i) => x(i) + ',' + y(q)).join(' ');
+      s += se.pb ? '<polyline class="pb" data-serie="pb" points="' + pts + '"/>' : '<polyline data-serie="' + se.k + '" fill="none" stroke="var(' + se.cor + ')" stroke-width="2" points="' + pts + '"/>' + se.v.map((q, i) => marcador(se.k, x(i), y(q), se.cor)).join('');
+    });
+    // rótulos no fim das linhas: na altura do último valor, afastados quando ficariam um sobre o outro
+    const alt = se => 14 * se.rot.length + 3, rs = series.map(se => ({ se, c: y(se.v[u]) })).sort((a, b) => a.c - b.c);
+    rs.forEach((r, i) => { r.c = Math.max(r.c, alt(r.se) / 2, i ? rs[i - 1].c + (alt(rs[i - 1].se) + alt(r.se)) / 2 : 0); });
+    for (let i = rs.length - 1, lim = H - 2; i >= 0; i--) { rs[i].c = Math.min(rs[i].c, lim - alt(rs[i].se) / 2); lim = rs[i].c - alt(rs[i].se) / 2; }
+    rs.forEach(({ se, c }) => {
+      const x0 = x(u) + 14;
+      s += (se.pb ? '<line class="pb" x1="' + (x0 - 5) + '" x2="' + (x0 + 6) + '" y1="' + c + '" y2="' + c + '"/>' : marcador(se.k, x0, c, se.cor)) +
+        '<text class="val rot" x="' + (x0 + 10) + '" y="' + (c + 4 - 7 * (se.rot.length - 1)) + '">' + se.rot.map((l, i) => '<tspan x="' + (x0 + 10) + '" dy="' + (i ? 14 : 0) + '">' + esc(l) + (i < se.rot.length - 1 ? ' ' : '') + '</tspan>').join('') + '</text>';
+    });
+    const meio = w / (C.ANOS.length - 1) / 2, pouco = series.some(se => se.n && se.n.some(c => c < MIN_CASOS));
+    const alvos = C.ANOS.map((a, i) => { const t = series.map(se => se.nome + ': ' + nf(se.v[i], 1) + (se.n ? ' (' + nCasos(se.n[i]) + ')' : '')); return { x0: x(i) - meio, x1: x(i) + meio, t: a + ', por 100 mil mulheres' + '\n' + t.join('\n'), rot: a + ': ' + t.join('; ') }; });
+    return '<div class="cmpgraf"><h3>Taxa por ano (' + C.TIPOS[tipo] + ')</h3>' + WS.util.grafDica(s + '</svg>', W, H, alvos) +
+      '<p class="leg-ref">Casos do ano a cada 100 mil mulheres. Linha tracejada: Paraíba. O gráfico mostra sempre os 6 anos.' + (pouco ? ' Há anos com menos de 10 casos: nesses, a taxa muda muito com um caso.' : '') + '</p></div>';
+  }
   function compararRender() {
     const cods = ['cmp1', 'cmp2', 'cmp3'].map(id => acharCod($(id).value)).filter((c, i, a) => c && a.indexOf(c) === i);
     if (cods.length < 2) { $('cmpRes').innerHTML = '<p class="hint" style="margin:8px 0 0">Escolha pelo menos 2 municípios.</p>'; return; }
@@ -532,7 +575,7 @@ WS.mapa = (function () {
       h += linha(rot, ps.map(p => pct(somaP(p), totP(p))), pct(idx.reduce((s, i) => s + C.faixaEstado[i], 0), totFxEst));
     });
     h += '</tbody></table><p class="hint" style="margin-top:8px">* Menos de 10 casos no período: valores instáveis. Os tipos somam mais de 100% porque uma notificação pode ter mais de um tipo.</p>';
-    $('cmpRes').innerHTML = h;
+    $('cmpRes').innerHTML = linhasAno(ps, t, $('cmpRes').clientWidth) + h;
   }
 
   // mesmos eventos para o polígono e para o círculo do município (destaque sempre no polígono)
