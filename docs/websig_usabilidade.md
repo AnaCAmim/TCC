@@ -2,7 +2,7 @@
 
 Este documento reúne a avaliação da interface do painel e as mudanças feitas a partir dela. A avaliação usou as heurísticas de Nielsen, a WCAG 2.1 nível AA e princípios de cartografia temática e de uso de cor em visualização de dados. Cada mudança é registrada com o estado anterior e o novo. Nenhuma delas alterou dados, consultas SQL, fórmulas ou indicadores: todas são de interface.
 
-Última atualização: 22/11/2026.
+Última atualização: 15/12/2026.
 
 **Conteúdo:** 1. Método · 2. Situação atual · 3. Avaliação heurística e de acessibilidade · 4. Teste automatizado das tarefas · 5. Compatibilidade entre navegadores · 6. Limitações da avaliação · 7. Histórico das revisões de interface · 8. Referências
 
@@ -31,8 +31,8 @@ O desempenho foi medido com o Lighthouse 12.6 ([`docs/lighthouse/`](lighthouse/)
 | Teclado | WCAG 2.1.1 e 2.4.3 | Todos os controles e os 223 municípios do mapa são alcançáveis pelo Tab; Enter abre a ficha; Esc fecha a ficha e devolve o foco |
 | Refluxo | WCAG 1.4.10 (320 px) | Sem rolagem lateral em 320 px; no celular de 390×844, o mapa começa a 814 px do topo, antes do fim da primeira tela |
 | Linguagem | Leitura rápida por gestores sem formação em estatística | A referência é sempre a média da Paraíba; a comparação com a média aparece em palavras ("4,6 vezes a média", "cerca de 1/10 do esperado"); a frase-resumo da ficha é calculada e testada nas 6.244 combinações de município, tipo e período |
-| Testes automatizados | Chrome, Firefox e WebKit | Dados: 67 verificações. Painel: 169 no Chrome e 168 no Firefox e no WebKit. Usabilidade: 33. Nenhuma falha |
-| Lighthouse | Celular e computador, servidor com compressão | Desempenho 98 (celular) e 100 (computador); Acessibilidade, Boas práticas e SEO 100 nos dois |
+| Testes automatizados | Chrome, Firefox e WebKit | Dados: 70 verificações. Painel: 205 no Chrome e 204 no Firefox e no WebKit. Usabilidade: 33. Nenhuma falha |
+| Lighthouse | Celular e computador, servidor com compressão | Desempenho 96 (celular) e 100 (computador); Acessibilidade, Boas práticas e SEO 100 nos dois |
 
 ## 3. Avaliação Heurística e de Acessibilidade
 
@@ -76,9 +76,9 @@ Nenhuma tarefa passa de 2 ações. Na primeira visita há 1 ação a mais, uma �
 
 | Navegador (Playwright) | `testar_front.py` | `testar_usabilidade.py` | Ajustes |
 |---|---|---|---|
-| Chrome instalado | 169 verificações, 0 falhas | 33, 0 falhas | — |
-| Firefox | 168, 0 falhas | 33, 0 falhas | Nenhum no painel. No Firefox, o primeiro Esc fecha a lista de sugestões do campo (problema 16). O Firefox do Playwright não emula `is_mobile`; o celular foi testado com tela pequena e toque |
-| WebKit (motor do Safari) | 168, 0 falhas | 33, 0 falhas | Links com `tabindex="0"` (problema 15). No teste, o toque usa um ponto dentro do polígono do município, porque o centro da caixa pode cair no município vizinho |
+| Chrome instalado | 205 verificações, 0 falhas | 33, 0 falhas | — |
+| Firefox | 204, 0 falhas | 33, 0 falhas | Nenhum no painel. No Firefox, o primeiro Esc fecha a lista de sugestões do campo (problema 16). O Firefox do Playwright não emula `is_mobile`; o celular foi testado com tela pequena e toque |
+| WebKit (motor do Safari) | 204, 0 falhas | 33, 0 falhas | Links com `tabindex="0"` (problema 15). No teste, o toque usa um ponto dentro do polígono do município, porque o centro da caixa pode cair no município vizinho |
 
 A cópia para a área de transferência (Copiar link) só é conferida no Chrome, porque os outros navegadores do Playwright não liberam essa função nos testes; por isso o Chrome tem uma verificação a mais. O PDF da ficha também só é gerado no Chrome.
 
@@ -333,6 +333,38 @@ Os textos da revisão 7.5 foram mantidos; só a sua disposição mudou.
 - Celular (390×844): legenda recolhida por padrão (mostra só o título); aberta, o estado continua inteiro no mapa.
 - Lighthouse local com compressão: celular 98, 97 e 96 em três rodadas (mediana 97; antes, mediana 97,5), relatório guardado 98. Computador 100. Acessibilidade 100 nos dois.
 - Capturas: `capturas/{1366,celular}_{claro,escuro}_ficha_sume.png`, além das telas de taxa, comparação e casos já existentes.
+
+### 7.7 Série Anual e Tendência (15/12/2026)
+
+Objetivo: deixar visível, em cada município, se as notificações aumentaram ou diminuíram de 2019 a 2024. Os dados, as consultas SQL e as fórmulas dos 5 indicadores não mudaram; os casos por ano já estavam no `dados.json`.
+
+**Regra da tendência.** Com *a* = casos em 2019 e *b* = casos em 2024, no tipo de violência escolhido: se a + b é menor que 20, "Poucos casos para indicar tendência". Senão, variação = (b − a) ÷ a: +20% ou mais, aumentou; −20% ou menos, diminuiu; entre os dois, estável. Sem casos em 2019, conta como aumento. É uma leitura da série, não um sexto indicador.
+
+| # | Elemento | Antes | Depois | Por quê |
+|---|---|---|---|---|
+| S1 | Ficha, casos por ano | Barras deitadas, com o número à direita | Colunas em SVG, de 2019 a 2024, com o número em cima e só os anos no eixo; "pandemia" escrito sob 2020 | O tempo se lê da esquerda para a direita; a queda de 2020 fica explicada em texto, não só pela altura ou pela cor |
+| S2 | Ficha, taxa por ano | Não havia | Botões "Casos \| Taxa por 100 mil" (`aria-pressed`). Na taxa, linha tracejada da Paraíba no mesmo ano e * nos anos com menos de 10 casos | Separa a mudança do município da mudança do estado inteiro |
+| S3 | Ficha, tendência | Não havia | Frase calculada acima do gráfico, por exemplo "→ De 33 casos em 2019 para 29 em 2024: estável." (Sumé) | Resposta direta antes do gráfico; seta e palavra, nunca só cor (WCAG 1.4.1) |
+| S4 | Tabela da Análise e CSV | 5 colunas, só a soma dos 6 anos | Mais 6 colunas de ano, Tendência (ordenável, com "Poucos casos" sempre no fim) e minigráfico de 80×24 px. O nome do município fica fixo quando a tabela rola para o lado. O CSV ganhou os anos e a tendência | Comparar a evolução dos 223 municípios e refazer a conta numa planilha. O minigráfico é `aria-hidden`, porque os números estão nas colunas |
+| S5 | Principais resultados | Crescimento só do estado | Resultado novo: entre os 32 municípios com 20 casos ou mais somando 2019 e 2024, 17 aumentaram, 6 diminuíram e 9 ficaram estáveis; os outros 191 têm poucos casos | Mostra que o aumento do estado não aconteceu em todos os municípios |
+| S6 | Comparar municípios | Só tabela | Gráfico de linhas com a taxa por ano dos municípios escolhidos e a Paraíba tracejada, com o nome no fim de cada linha | Cada série se distingue por cor, formato do marcador (círculo, quadrado, triângulo) e nome |
+| S7 | Como calcular | Sem a série anual | Seção "Tendência 2019–2024", com fórmula, três exemplos tirados dos dados e o aviso sobre 2020 | Toda conta do painel pode ser refeita |
+
+**Cores das linhas (S6).** São três cores que o painel já usava: a institucional, a dos círculos do mapa e o cinza dos gráficos. Todas têm contraste de pelo menos 3:1 com o fundo nos dois temas e se distinguem entre si nas simulações de daltonismo. O bege-claro da barra de local de atendimento ficou de fora porque não alcança 3:1 numa linha fina.
+
+**Teclado e leitor de tela.** Cada gráfico é uma imagem (`role="img"`) com todos os números no `aria-label`. Por cima dele há um botão transparente por ano: o Tab passa pelos 6 anos, com foco visível, e mostra a mesma dica do mouse. O primeiro Esc fecha só a dica; o segundo fecha a ficha. Na impressão, os botões somem e o gráfico fica.
+
+#### Conferência
+
+- Colunas do gráfico da ficha e células da tabela iguais à view `vw_indicador_municipio_ano_tipo` nos 223 municípios × 4 tipos × 6 anos (5.352 números), em casos e em taxa; a altura das colunas é proporcional ao valor. A view também foi conferida célula a célula com o arquivo bruto do TABNET.
+- Tendência do painel igual a um cálculo separado em Python (`testes/tendencia.py`) sobre o banco, nos 223 municípios × 4 tipos (892 casos).
+- Total de verificações: dados, de 67 para 70; painel, de 169 para 205 no Chrome e de 168 para 204 no Firefox e no WebKit; usabilidade, 33.
+- Lighthouse: Acessibilidade 100 na página inicial, na ficha, na Análise e em Como calcular. Desempenho no celular com mediana 96, contra 97 da versão anterior medida no mesmo dia ([`docs/lighthouse/`](lighthouse/)).
+- Capturas: `capturas/ficha_anos_{sume,sousa,joao_pessoa}.png`, `ficha_anos_teclado.png`, `analise_tabela_anos.png` e `comparar_municipios.png`.
+
+#### Limites da leitura
+
+A tendência compara só o primeiro e o último ano. Perto do mínimo de 20 casos, poucas notificações bastam para passar de 20% (de 10 para 12 casos já conta como aumento), por isso a frase traz sempre os dois números. Mais notificações podem indicar mais violência ou mais registro.
 
 ## 8. Referências
 
